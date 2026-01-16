@@ -1,0 +1,11 @@
+# Environments
+py-env/
+__pycache__/
+.vscode/
+
+# Archives
+*.zip
+*.rar
+*.7z
+*.tar
+*.gz

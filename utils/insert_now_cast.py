@@ -38,9 +38,6 @@ def insert_nowcast(features, engine, INSERT_SQL, logger):
         for f in features:
             p = f["properties"]
 
-            # if clean_int(p.get("cat1")):
-            #     continue
-
             color = clean_int(p.get("Color"))
             if color not in (3, 4):
                 continue

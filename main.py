@@ -114,7 +114,9 @@ def fetch_kpi_severity_control():
 def main():
     try:
         severity_color = fetch_kpi_severity_control()
-        all_rows_from_hazard = fetch_all_current_date_hazard(get_weather_engine, logger)
+        all_rows_from_hazard = fetch_all_current_date_hazard(
+            get_weather_engine(), logger
+        )
         logger.info("Fetching IMD Nowcast...")
         resp = requests.get(WFS_URL, timeout=60)
         resp.raise_for_status()

@@ -103,3 +103,5 @@
 2026-01-16 11:43:25,401 [INFO] nowcaste_pipeline - Email is sent to ['ravikumar7277rv@gmail.com', 'dhiraj@mlinfomap.com', 'subodh@mlinfomap.com']
 2026-01-16 11:43:25,632 [INFO] nowcaste_pipeline - Email sent successfully
 2026-01-16 11:43:25,663 [INFO] nowcaste_pipeline - Nowforecast process has been ended
+2026-01-16 16:58:00,302 [INFO] nowcaste_pipeline - Nowforecast process has been started
+2026-01-16 16:58:02,182 [INFO] nowcaste_pipeline - Fetching current day data from the hazard tables

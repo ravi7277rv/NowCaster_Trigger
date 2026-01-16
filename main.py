@@ -5,7 +5,11 @@ import requests
 from sqlalchemy import text
 
 from utils.db import get_cris_engine, get_weather_engine, update_trigger_status
-from utils.fetch_alert import fetch_alerts, get_subject_time
+from utils.fetch_alert import (
+    fetch_alerts,
+    fetch_all_current_date_hazard,
+    get_subject_time,
+)
 from utils.helper import exec_on_both
 from utils.insert_now_cast import insert_nowcast
 from utils.logger import setup_logger
@@ -110,6 +114,7 @@ def fetch_kpi_severity_control():
 def main():
     try:
         severity_color = fetch_kpi_severity_control()
+        all_rows_from_hazard = fetch_all_current_date_hazard(get_weather_engine, logger)
         logger.info("Fetching IMD Nowcast...")
         resp = requests.get(WFS_URL, timeout=60)
         resp.raise_for_status()
@@ -162,6 +167,7 @@ if __name__ == "__main__":
         update_trigger_status("org", "SUCCESS")
     except Exception as e:
         update_trigger_status("aws", "FAILED")
+        update_trigger_status("org", "FAILED")
         update_trigger_status("org", "FAILED")
         update_trigger_status("org", "FAILED")
         update_trigger_status("org", "FAILED")

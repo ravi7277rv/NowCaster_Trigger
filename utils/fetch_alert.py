@@ -1,7 +1,10 @@
+import ast
 from collections import defaultdict
 from datetime import timedelta, timezone
 
+import geopandas as gpd
 import pandas as pd
+from shapely.geometry import shape
 from sqlalchemy import text
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -12,6 +15,9 @@ HAZARD_TABLE_NAME = [
     "hazard_coldwave_hotwave",
     "hazard_fog",
 ]
+
+COLOR_TO_SEVERITY = {1: "low", 2: "moderate", 3: "high", 4: "extreme"}
+SEVERITY_RANK = {"low": 1, "moderate": 2, "high": 3, "extreme": 4}
 
 
 def fetch_alerts(engine, schema, table):
@@ -31,21 +37,7 @@ def fetch_alerts(engine, schema, table):
         return rows
 
 
-def get_subject_time(engine, schema, table):
-    sql = text(
-        f"""
-        SELECT MAX(update_time)
-        FROM {schema}.{table}
-        WHERE color IN (3,4);
-    """
-    )
-
-    with engine.connect() as conn:
-        ts = conn.execute(sql).scalar()
-
-    return ts.astimezone(IST).strftime("%d %b %Y | %H:%M IST") if ts else "N/A"
-
-
+# ------------ FETCHING ALL THE HAZARD DATA WITH THE CURRENT DATE
 def fetch_all_current_date_hazard(engine, logger):
     logger.info("Fetching current day data from the hazard tables")
     try:
@@ -59,6 +51,11 @@ def fetch_all_current_date_hazard(engine, logger):
                     SELECT *
                     FROM weatherdata.{table}
                     WHERE date::date = CURRENT_DATE
+                    AND insert_at = (
+                        SELECT MAX(insert_at)
+                        FROM weatherdata.{table}
+                        WHERE date::date = CURRENT_DATE
+                    )
                 """
                 )
 
@@ -88,3 +85,74 @@ def fetch_all_current_date_hazard(engine, logger):
     except Exception as e:
         print("Error :", e)
         return {}, []
+
+
+# ---------- INSERTING THE NOW_FORECAST DATA TO THE DATABASE ------------------
+def insert_all_features_to_db(features, engine, schema, table_name, logger):
+
+    records = []
+
+    for feature in features:
+        row = feature["properties"].copy()
+        row["geometry"] = shape(feature["geometry"])
+        records.append(row)
+
+    # Create GeoDataFrame
+    gdf = gpd.GeoDataFrame(records, geometry="geometry", crs="EPSG:4326")
+
+    # Auto create + append
+    gdf.to_postgis(
+        name=table_name,
+        con=engine,
+        schema=schema,
+        if_exists="append",  # 👈 appends every time
+        index=False,
+    )
+
+    logger.info(f"Inserted {len(gdf)} rows into {schema}.{table_name}")
+
+
+def build_sent_lookup(hazard_report_data):
+    lookup = {}
+
+    for circle, entries in hazard_report_data.items():
+        for entry in entries:
+            severity = entry["severity"].lower()
+            districts = [d.strip() for d in entry["district"].split(",")]
+
+            for d in districts:
+                lookup[(circle, d.lower())] = severity
+
+    return lookup
+
+
+def filter_rows(rows, hazard_report_data):
+
+    sent_lookup = build_sent_lookup(hazard_report_data)
+
+    filtered = []
+    rows = [ast.literal_eval(r) for r in rows]
+
+    for row in rows:
+        circle = row["indus_circle"]
+        district = row["district"].lower()
+        new_severity = COLOR_TO_SEVERITY[row["color"]]
+
+        key = (circle, district)
+
+        # If not sent before → keep
+        if key not in sent_lookup:
+            filtered.append(row)
+            continue
+
+        old_severity = sent_lookup[key]
+
+        # Compare priority
+        if SEVERITY_RANK[new_severity] > SEVERITY_RANK[old_severity]:
+            # New is more severe → keep
+            filtered.append(row)
+        else:
+            # Old is same or worse → drop
+            pass
+
+    return filtered

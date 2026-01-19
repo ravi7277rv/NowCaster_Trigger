@@ -8,7 +8,7 @@ from utils.db import get_cris_engine, get_weather_engine, update_trigger_status
 from utils.fetch_alert import (
     fetch_alerts,
     fetch_all_current_date_hazard,
-    get_subject_time,
+    insert_all_features_to_db,
 )
 from utils.helper import exec_on_both
 from utils.insert_now_cast import insert_nowcast
@@ -18,6 +18,7 @@ from utils.send_mail import build_html, send_mail, send_no_alert_mail
 # Table and Schema
 SCHEMA = "weatherdata"
 TABLE = "realtime_hazard_district"
+NOW_FORECAST_TABLE = "now_forecast_table"
 
 # SQL
 CREATE_SCHEMA_SQL = f"CREATE SCHEMA IF NOT EXISTS {SCHEMA};"
@@ -114,13 +115,16 @@ def fetch_kpi_severity_control():
 def main():
     try:
         severity_color = fetch_kpi_severity_control()
-        all_rows_from_hazard = fetch_all_current_date_hazard(
-            get_weather_engine(), logger
-        )
+        grouped, all_rows = fetch_all_current_date_hazard(get_weather_engine(), logger)
+        with open("grouped_hazard_data.json", "w", encoding="utf-8") as f:
+            json.dump(grouped, f, indent=2, ensure_ascii=False, default=str)
         logger.info("Fetching IMD Nowcast...")
         resp = requests.get(WFS_URL, timeout=60)
         resp.raise_for_status()
         features = resp.json().get("features", [])
+        # insert_all_features_to_db(
+        #     features, get_cris_engine(), SCHEMA, NOW_FORECAST_TABLE, logger
+        # )
     except Exception as e:
         update_trigger_status("aws", "FAILED")
         update_trigger_status("org", "FAILED")
@@ -133,28 +137,28 @@ def main():
     exec_on_both(CREATE_TABLE_SQL, logger)
 
     logger.info("Inserting alerts...")
-    insert_nowcast(features, get_weather_engine(), INSERT_SQL, logger)
-    insert_nowcast(features, get_cris_engine(), INSERT_SQL, logger)
+    # insert_nowcast(features, get_weather_engine(), INSERT_SQL, logger)
+    # insert_nowcast(features, get_cris_engine(), INSERT_SQL, logger)
 
     logger.info("Spatial tagging...")
-    exec_on_both(UPDATE_SPATIAL_SQL, logger)
-    exec_on_both(DELETE_NO_CIRCLE_SQL, logger)
+    # exec_on_both(UPDATE_SPATIAL_SQL, logger)
+    # exec_on_both(DELETE_NO_CIRCLE_SQL, logger)
 
     logger.info("Evaluating alert trigger...")
     rows = fetch_alerts(get_weather_engine(), SCHEMA, TABLE)
+    with open("now_cast.json", "w", encoding="utf-8") as f:
+        json.dump(rows, f, indent=2, ensure_ascii=False, default=str)
 
     if rows:
-        subject_time = get_subject_time(get_weather_engine(), SCHEMA, TABLE)
         html = build_html(rows, severity_color)
         logger.info("Sending mail......")
-        send_mail(html, subject_time, logger)
+        send_mail(html, logger)
         logger.info("Email sent successfully")
 
     else:
         # Optional: send "No Severe Weather" mail
         logger.info("Sending no alert mail...")
-        subject_time = get_subject_time(get_weather_engine(), SCHEMA, TABLE)
-        send_no_alert_mail(subject_time)
+        send_no_alert_mail(logger)
         logger.info("No severe weather alerts – informational mail sent")
 
 

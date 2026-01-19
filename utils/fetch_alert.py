@@ -48,16 +48,24 @@ def fetch_all_current_date_hazard(engine, logger):
             for table in HAZARD_TABLE_NAME:
                 query = text(
                     f"""
-                    SELECT *
-                    FROM weatherdata.{table}
-                    WHERE date::date = CURRENT_DATE
-                    AND insert_at = (
-                        SELECT MAX(insert_at)
-                        FROM weatherdata.{table}
-                        WHERE date::date = CURRENT_DATE
-                    )
+                    SELECT * FROM weatherdata.hazard_fog hf 
+                    WHERE date::date = '2026-01-17'
+                    AND insert_at = (SELECT MAX(insert_at)FROM weatherdata.hazard_fog
+                    WHERE date::date = '2026-01-17')
                 """
                 )
+                # query = text(
+                #     f"""
+                #     SELECT *
+                #     FROM weatherdata.{table}
+                #     WHERE date::date = CURRENT_DATE
+                #     AND insert_at = (
+                #         SELECT MAX(insert_at)
+                #         FROM weatherdata.{table}
+                #         WHERE date::date = CURRENT_DATE
+                #     )
+                # """
+                # )
 
                 df = pd.read_sql_query(query, conn)
 
@@ -131,7 +139,6 @@ def filter_rows(rows, hazard_report_data):
     sent_lookup = build_sent_lookup(hazard_report_data)
 
     filtered = []
-    rows = [ast.literal_eval(r) for r in rows]
 
     for row in rows:
         circle = row["indus_circle"]

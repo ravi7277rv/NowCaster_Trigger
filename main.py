@@ -1,4 +1,7 @@
+import ast
 import json
+import re
+from datetime import datetime
 
 import pandas as pd
 import requests
@@ -8,6 +11,7 @@ from utils.db import get_cris_engine, get_weather_engine, update_trigger_status
 from utils.fetch_alert import (
     fetch_alerts,
     fetch_all_current_date_hazard,
+    filter_rows,
     insert_all_features_to_db,
 )
 from utils.helper import exec_on_both
@@ -68,6 +72,32 @@ WFS_URL = f"""https://reactjs.imd.gov.in/geoserver/imd/wfs?service=WFS&version=1
 logger = setup_logger()
 
 
+def fetch_alerts_from_json(path="now_cast.json"):
+    with open(path, "r", encoding="utf-8") as f:
+        raw_rows = json.load(f)
+
+    rows = []
+
+    for r in raw_rows:
+        if isinstance(r, dict):
+            rows.append(r)
+            continue
+
+        if isinstance(r, str):
+            # Convert datetime.datetime(YYYY,MM,DD,hh,mm,ss) → "YYYY-MM-DD hh:mm:ss"
+            def repl(match):
+                parts = match.group(1)
+                nums = [int(x.strip()) for x in parts.split(",")]
+                dt = datetime(*nums)
+                return f'"{dt.isoformat()}"'
+
+            r = re.sub(r"datetime\.datetime\((.*?)\)", repl, r)
+
+            rows.append(ast.literal_eval(r))
+
+    return rows
+
+
 def fetch_kpi_severity_control():
     engine = get_weather_engine()
 
@@ -116,12 +146,12 @@ def main():
     try:
         severity_color = fetch_kpi_severity_control()
         grouped, all_rows = fetch_all_current_date_hazard(get_weather_engine(), logger)
-        with open("grouped_hazard_data.json", "w", encoding="utf-8") as f:
-            json.dump(grouped, f, indent=2, ensure_ascii=False, default=str)
+        # with open("grouped_hazard_data.json", "w", encoding="utf-8") as f:
+        #     json.dump(grouped, f, indent=2, ensure_ascii=False, default=str)
         logger.info("Fetching IMD Nowcast...")
-        resp = requests.get(WFS_URL, timeout=60)
-        resp.raise_for_status()
-        features = resp.json().get("features", [])
+        # resp = requests.get(WFS_URL, timeout=60)
+        # resp.raise_for_status()
+        # features = resp.json().get("features", [])
         # insert_all_features_to_db(
         #     features, get_cris_engine(), SCHEMA, NOW_FORECAST_TABLE, logger
         # )
@@ -145,11 +175,13 @@ def main():
     # exec_on_both(DELETE_NO_CIRCLE_SQL, logger)
 
     logger.info("Evaluating alert trigger...")
-    rows = fetch_alerts(get_weather_engine(), SCHEMA, TABLE)
-    with open("now_cast.json", "w", encoding="utf-8") as f:
-        json.dump(rows, f, indent=2, ensure_ascii=False, default=str)
+    rows = fetch_alerts_from_json()
+    # rows = fetch_alerts(get_weather_engine(), SCHEMA, TABLE)
+    # with open("now_cast.json", "w", encoding="utf-8") as f:
+    #     json.dump(rows, f, indent=2, ensure_ascii=False, default=str)
 
     if rows:
+        rows = filter_rows(rows, grouped)
         html = build_html(rows, severity_color)
         logger.info("Sending mail......")
         send_mail(html, logger)
@@ -173,7 +205,4 @@ if __name__ == "__main__":
         update_trigger_status("org", "SUCCESS")
     except Exception as e:
         update_trigger_status("aws", "FAILED")
-        update_trigger_status("org", "FAILED")
-        update_trigger_status("org", "FAILED")
-        update_trigger_status("org", "FAILED")
         update_trigger_status("org", "FAILED")

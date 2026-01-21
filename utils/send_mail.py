@@ -243,7 +243,25 @@ def build_html(rows, severity_color):
     """
 
 
-def send_mail(html, subject_time, logger):
+def send_no_alert_mail(logger):
+    html = """
+    <html>
+    <body style="font-family:Arial">
+        <p>Dear Team,</p>
+
+        <p>
+            Based on the <b>nowcast</b>, no severe weather alerts are identified.
+        </p>
+
+        <p>Regards,</p>
+        <p><b>ML Infomap | Weather Services</b></p>
+    </body>
+    </html>
+    """
+    send_mail(html, logger)
+
+
+def send_mail(html, logger):
     try:
         logger.info("Preparing alert email")
 
@@ -278,21 +296,3 @@ def send_mail(html, subject_time, logger):
         update_trigger_status("org", "FAILED")
         logger.exception("Failed to send alert email")
         raise
-
-
-def send_no_alert_mail(subject_time, logger):
-    html = """
-    <html>
-    <body style="font-family:Arial">
-        <p>Dear Team,</p>
-
-        <p>
-            Based on the <b>nowcast</b>, no severe weather alerts are identified.
-        </p>
-
-        <p>This is a system-generated alert for operational awareness.</p>
-        <p><b>ML Infomap Weather Intelligence & Disaster Alert System</b></p>
-    </body>
-    </html>
-    """
-    send_mail(html, subject_time, logger)

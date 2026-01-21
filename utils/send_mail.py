@@ -253,8 +253,8 @@ def send_no_alert_mail(logger):
             Based on the <b>nowcast</b>, no severe weather alerts are identified.
         </p>
 
-        <p>This is a system-generated alert for operational awareness.</p>
-        <p><b>ML Infomap Weather Intelligence & Disaster Alert System</b></p>
+        <p>Regards,</p>
+        <p><b>ML Infomap | Weather Services</b></p>
     </body>
     </html>
     """

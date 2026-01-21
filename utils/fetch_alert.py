@@ -1,10 +1,12 @@
 import ast
+import json
 from collections import defaultdict
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import geopandas as gpd
 import pandas as pd
-from shapely.geometry import shape
+from shapely import wkb
+from shapely.geometry import mapping, shape
 from sqlalchemy import text
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -48,24 +50,16 @@ def fetch_all_current_date_hazard(engine, logger):
             for table in HAZARD_TABLE_NAME:
                 query = text(
                     f"""
-                    SELECT * FROM weatherdata.hazard_fog hf 
-                    WHERE date::date = '2026-01-17'
-                    AND insert_at = (SELECT MAX(insert_at)FROM weatherdata.hazard_fog
-                    WHERE date::date = '2026-01-17')
+                    SELECT *
+                    FROM weatherdata.{table}
+                    WHERE date::date = CURRENT_DATE
+                    AND insert_at = (
+                        SELECT MAX(insert_at)
+                        FROM weatherdata.{table}
+                        WHERE date::date = CURRENT_DATE
+                    )
                 """
                 )
-                # query = text(
-                #     f"""
-                #     SELECT *
-                #     FROM weatherdata.{table}
-                #     WHERE date::date = CURRENT_DATE
-                #     AND insert_at = (
-                #         SELECT MAX(insert_at)
-                #         FROM weatherdata.{table}
-                #         WHERE date::date = CURRENT_DATE
-                #     )
-                # """
-                # )
 
                 df = pd.read_sql_query(query, conn)
 
@@ -88,7 +82,7 @@ def fetch_all_current_date_hazard(engine, logger):
             grouped[circle].append(row)
 
         logger.info("Grouped all the data Indus_circle wise.")
-        return grouped, all_rows
+        return grouped
 
     except Exception as e:
         print("Error :", e)
@@ -99,10 +93,13 @@ def fetch_all_current_date_hazard(engine, logger):
 def insert_all_features_to_db(features, engine, schema, table_name, logger):
 
     records = []
+    # Current timestamp in your desired format
+    inserted_at = datetime.now().strftime("%Y-%m-%d, %I:%M:%S %p")
 
     for feature in features:
         row = feature["properties"].copy()
         row["geometry"] = shape(feature["geometry"])
+        row["inserted_at"] = inserted_at
         records.append(row)
 
     # Create GeoDataFrame
@@ -163,3 +160,52 @@ def filter_rows(rows, hazard_report_data):
             pass
 
     return filtered
+
+
+# def fetch_feature_from_nowcast_table(engine, date="2026-01-21"):
+#     try:
+#         with engine.connect() as conn:
+#             query = text(
+#                 """
+#                 SELECT *, ST_AsGeoJSON(geometry) AS geom_json
+#                 FROM weatherdata.now_forecast_table
+#                 WHERE "Date" = :dt
+#             """
+#             )
+
+#             df = pd.read_sql_query(query, conn, params={"dt": date})
+
+#             if df.empty:
+#                 return []
+
+#             features = []
+
+#             for _, row in df.iterrows():
+#                 row_dict = dict(row)
+
+#                 # Extract geometry JSON string
+#                 geom_json = row_dict.pop("geom_json")
+
+#                 if geom_json is None:
+#                     continue
+
+#                 geometry = json.loads(geom_json)  # ✅ GeoJSON dict
+
+#                 # Remove original geometry column
+#                 row_dict.pop("geometry", None)
+
+#                 properties = row_dict
+
+#                 feature = {
+#                     "type": "Feature",
+#                     "geometry": geometry,
+#                     "properties": properties,
+#                 }
+
+#                 features.append(feature)
+
+#             return features
+
+#     except Exception as e:
+#         print("Error:", e)
+#         return []

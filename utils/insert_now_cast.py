@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 from shapely.geometry import shape
@@ -8,20 +9,31 @@ from utils.helper import build_message, clean_int
 
 def build_category_from_props(p):
     active = []
+
     for i in range(2, 19):  # 👈 IGNORE cat1
         try:
             v = p.get(f"cat{i}")
+
+            # Skip null / empty
             if v is None or v == "":
                 continue
+
+            # If it's a string → accept it
+            if isinstance(v, str):
+                active.append(f"cat{i}")
+                continue
+
+            # If it's number → accept if > 0
             if int(v) > 0:
                 active.append(f"cat{i}")
+
         except:
             pass
 
     if not active:
         return None
 
-    return ",".join(active)  # Or return json.dumps(active) if JSONB
+    return ",".join(active)
 
 
 def empty_to_none(x):
@@ -34,6 +46,7 @@ def empty_to_none(x):
 
 def insert_nowcast(features, engine, INSERT_SQL, logger):
     logger.info(f"Insertion to the table for engine{engine} started")
+    rows = []
     with engine.begin() as conn:
         for f in features:
             p = f["properties"]
@@ -52,6 +65,7 @@ def insert_nowcast(features, engine, INSERT_SQL, logger):
             dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
 
             message = p.get("message") or build_message(p)
+
             conn.execute(
                 text(INSERT_SQL),
                 {
